@@ -1,5 +1,6 @@
 package com.monoapps.monomusic.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Album
@@ -22,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,8 +49,9 @@ private val searchTabs = listOf(
 )
 
 /**
- * Local results come from the in-memory library and show instantly; the
- * Tidal section below them fills in when the network search returns.
+ * Library results (local files plus Tidal favorites and playlists) come from
+ * memory and show instantly; the Tidal catalog section below them fills in
+ * when the network search returns.
  */
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -63,13 +67,26 @@ fun SearchScreen(
     var pickerTrack by remember { mutableStateOf<TidalTrack?>(null) }
     val local = viewModel.localSearchResults
     val tidal = viewModel.searchResults
+    // Library hits are left out of the Tidal section so nothing shows twice.
+    val localTracksIds = remember(local) { local?.tracks.orEmpty().map { it.id }.toSet() }
+    val localAlbumsIds = remember(local) { local?.albums.orEmpty().map { it.id }.toSet() }
+    val localArtistsIds = remember(local) { local?.artists.orEmpty().map { it.id }.toSet() }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        PrimaryTabRowMMD(selectedTabIndex = tab) {
+        // The stock underline is too faint on e-ink, so the selected tab
+        // gets a full border instead.
+        PrimaryTabRowMMD(selectedTabIndex = tab, indicator = {}) {
             searchTabs.forEachIndexed { index, (label, icon) ->
                 TabMMD(
                     selected = tab == index,
                     onClick = { tab = index },
+                    modifier = if (tab == index) {
+                        Modifier
+                            .padding(4.dp)
+                            .border(2.dp, Color.Black, RoundedCornerShape(12.dp))
+                    } else {
+                        Modifier.padding(4.dp)
+                    },
                     icon = { Icon(imageVector = icon, contentDescription = label) },
                 )
             }
@@ -78,14 +95,20 @@ fun SearchScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             if (local == null && tidal == null && !viewModel.isSearching) {
                 CenteredMessage(
-                    if (viewModel.isLoggedIn) "Search your local music and Tidal."
+                    if (viewModel.isLoggedIn) "Search your library and Tidal."
                     else "Search the music on this phone."
                 )
             } else when (tab) {
                 0 -> SearchTab(
                     viewModel = viewModel,
                     localItems = local?.playlists.orEmpty(),
-                    tidalItems = tidal?.playlists.orEmpty(),
+                    localTidalItems = local?.tidalPlaylists.orEmpty(),
+                    // Beyond avoiding a repeated row, this dedupe is required:
+                    // both lists use the same row keys, and a duplicate key
+                    // crashes the list.
+                    tidalItems = tidal?.playlists.orEmpty().filter { p ->
+                        local?.tidalPlaylists.orEmpty().none { it.uuid == p.uuid }
+                    },
                     emptyText = "No playlists found.",
                     localSection = { items ->
                         itemsIndexed(items, key = { _, p -> "local-${p.id}" }) { index, playlist ->
@@ -94,7 +117,8 @@ fun SearchScreen(
                                 subtitle = if (playlist.tracks.size == 1) "1 song"
                                 else "${playlist.tracks.size} songs",
                                 onClick = { onOpenDevicePlaylist(playlist) },
-                                showDivider = index != items.lastIndex,
+                                showDivider = index != items.lastIndex ||
+                                    !local?.tidalPlaylists.isNullOrEmpty(),
                             )
                         }
                     },
@@ -112,7 +136,7 @@ fun SearchScreen(
                 1 -> SearchTab(
                     viewModel = viewModel,
                     localItems = local?.artists.orEmpty(),
-                    tidalItems = tidal?.artists.orEmpty(),
+                    tidalItems = tidal?.artists.orEmpty().filter { it.id !in localArtistsIds },
                     emptyText = "No artists found.",
                     localSection = { items ->
                         itemsIndexed(items, key = { _, a -> "local-${a.id}" }) { index, artist ->
@@ -137,52 +161,16 @@ fun SearchScreen(
                 2 -> SearchTab(
                     viewModel = viewModel,
                     localItems = local?.tracks.orEmpty(),
-                    tidalItems = tidal?.tracks.orEmpty(),
+                    tidalItems = tidal?.tracks.orEmpty().filter { it.id !in localTracksIds },
                     emptyText = "No songs found.",
-                    localSection = { items ->
-                        itemsIndexed(items, key = { _, t -> "local-${t.id}" }) { index, track ->
-                            TrackRow(
-                                track = track,
-                                isCurrentlyPlaying = track.id == viewModel.currentTrack?.id,
-                                isLocal = true,
-                                onClick = { viewModel.playTracks(items, index) },
-                                menuEntries = remember(track) {
-                                    listOf(
-                                        RowMenuEntry("Add to playlist") { pickerTrack = track },
-                                    )
-                                },
-                                showDivider = index != items.lastIndex,
-                            )
-                        }
-                    },
-                    tidalSection = { items ->
-                        itemsIndexed(items, key = { _, t -> "tidal-${t.id}" }) { index, track ->
-                            val isFavorite = track.id in viewModel.favoriteTrackIds
-                            val trackPinned = viewModel.isPinned("track", track.id.toString())
-                            TrackRow(
-                                track = track,
-                                isCurrentlyPlaying = track.id == viewModel.currentTrack?.id,
-                                onClick = { viewModel.playTracks(items, index) },
-                                menuEntries = remember(track, isFavorite, trackPinned) {
-                                    listOf(
-                                        RowMenuEntry(
-                                            if (isFavorite) "Remove from favorites"
-                                            else "Add to favorites"
-                                        ) { viewModel.toggleFavoriteTrack(track) },
-                                        RowMenuEntry("Add to playlist") { pickerTrack = track },
-                                        keepOfflineMenuEntry(viewModel, track),
-                                    )
-                                },
-                                showDivider = index != items.lastIndex,
-                            )
-                        }
-                    },
+                    localSection = { items -> trackRows("local", items, viewModel) { pickerTrack = it } },
+                    tidalSection = { items -> trackRows("tidal", items, viewModel) { pickerTrack = it } },
                 )
 
                 else -> SearchTab(
                     viewModel = viewModel,
                     localItems = local?.albums.orEmpty(),
-                    tidalItems = tidal?.albums.orEmpty(),
+                    tidalItems = tidal?.albums.orEmpty().filter { it.id !in localAlbumsIds },
                     emptyText = "No albums found.",
                     localSection = { items ->
                         itemsIndexed(items, key = { _, a -> "local-${a.id}" }) { index, album ->
@@ -220,29 +208,72 @@ private fun <L, T> SearchTab(
     emptyText: String,
     localSection: LazyListScope.(List<L>) -> Unit,
     tidalSection: LazyListScope.(List<T>) -> Unit,
+    // Library matches of the Tidal kind; only playlists keep these apart
+    // from the local ones.
+    localTidalItems: List<T> = emptyList(),
 ) {
     val tidalPending = viewModel.isSearching || viewModel.searchError != null
-    if (localItems.isEmpty() && tidalItems.isEmpty() && !tidalPending) {
+    val hasLocal = localItems.isNotEmpty() || localTidalItems.isNotEmpty()
+    if (!hasLocal && tidalItems.isEmpty() && !tidalPending) {
         CenteredMessage(emptyText)
         return
     }
     LazyColumnMMD(contentPadding = PaddingValues(16.dp)) {
-        if (localItems.isNotEmpty()) {
-            if (viewModel.isLoggedIn) sectionLabel("On this phone")
+        if (hasLocal) {
+            if (viewModel.isLoggedIn) sectionLabel("Your library")
             localSection(localItems)
+            tidalSection(localTidalItems)
         }
         if (viewModel.isLoggedIn) {
-            if (localItems.isNotEmpty()) {
+            if (hasLocal) {
                 item { Spacer(modifier = Modifier.height(16.dp)) }
                 sectionLabel("Tidal")
             }
             when {
                 viewModel.isSearching -> statusLine("Searching Tidal…")
                 viewModel.searchError != null -> statusLine(viewModel.searchError!!)
-                tidalItems.isEmpty() -> statusLine(emptyText.replace("found", "found on Tidal"))
+                // With library hits above, an empty list may just mean they
+                // were all deduplicated away.
+                tidalItems.isEmpty() -> statusLine(
+                    if (hasLocal) "Nothing more found on Tidal."
+                    else emptyText.replace("found", "found on Tidal")
+                )
                 else -> tidalSection(tidalItems)
             }
         }
+    }
+}
+
+private fun LazyListScope.trackRows(
+    keyPrefix: String,
+    items: List<TidalTrack>,
+    viewModel: MonoMusicViewModel,
+    onAddToPlaylist: (TidalTrack) -> Unit,
+) {
+    itemsIndexed(items, key = { _, t -> "$keyPrefix-${t.id}" }) { index, track ->
+        val isFavorite = track.id in viewModel.favoriteTrackIds
+        val trackPinned = viewModel.isPinned("track", track.id.toString())
+        TrackRow(
+            track = track,
+            isCurrentlyPlaying = track.id == viewModel.currentTrack?.id,
+            isDownloaded = track.id in viewModel.offlineTrackIds,
+            isLocal = track.id < 0,
+            onClick = { viewModel.playTracks(items, index) },
+            menuEntries = remember(track, isFavorite, trackPinned) {
+                // Local files have no Tidal actions beyond playlists.
+                if (track.id < 0) listOf(
+                    RowMenuEntry("Add to playlist") { onAddToPlaylist(track) },
+                )
+                else listOf(
+                    RowMenuEntry(
+                        if (isFavorite) "Remove from favorites" else "Add to favorites"
+                    ) { viewModel.toggleFavoriteTrack(track) },
+                    RowMenuEntry("Add to playlist") { onAddToPlaylist(track) },
+                    keepOfflineMenuEntry(viewModel, track),
+                )
+            },
+            showDivider = index != items.lastIndex,
+        )
     }
 }
 

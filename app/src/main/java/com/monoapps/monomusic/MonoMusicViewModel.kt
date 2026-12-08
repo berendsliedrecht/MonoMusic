@@ -632,7 +632,14 @@ class MonoMusicViewModel(application: Application) : AndroidViewModel(applicatio
     fun performSearch() {
         val query = searchQuery.trim()
         if (query.isEmpty()) return
-        localSearchResults = searchLocal(query, localTracks, localAlbums, localArtists, devicePlaylists)
+        localSearchResults = searchLocal(
+            query,
+            libraryTracks,
+            libraryAlbums,
+            libraryArtists,
+            devicePlaylists,
+            playlists.data.orEmpty(),
+        )
         if (!isLoggedIn) {
             searchResults = null
             searchError = null
