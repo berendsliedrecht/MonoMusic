@@ -12,8 +12,8 @@ android {
         applicationId = "com.monoapps.monomusic"
         minSdk = 29
         targetSdk = 35
-        versionCode = 26
-        versionName = "3.0.0-beta.7"
+        versionCode = 27
+        versionName = "3.0.0-beta.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
