@@ -62,8 +62,8 @@ fun ArtistDetailsScreen(
                     .padding(bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Local artists have no Tidal top songs; play their library songs.
-                val playable = topTracks.ifEmpty { libraryTracks }
+                // Play what's in the library; top songs only when it has none.
+                val playable = libraryTracks.ifEmpty { topTracks }
                 if (playable.isNotEmpty()) {
                     BorderedIconButton(
                         icon = Icons.Outlined.PlayArrow,

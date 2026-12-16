@@ -56,7 +56,7 @@ class LocalLibrary(private val context: Context) {
     suspend fun scanFolder(): List<TidalTrack> = withContext(Dispatchers.IO) {
         val folder = folderPath ?: return@withContext emptyList()
         if (!hasPermission()) return@withContext emptyList()
-        val tracks = mutableListOf<TidalTrack>()
+        val tracks = mutableListOf<Pair<TidalTrack, String>>()
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             arrayOf(
@@ -70,6 +70,7 @@ class LocalLibrary(private val context: Context) {
                 MediaStore.Audio.Media.TRACK,
                 MediaStore.Audio.Media.DATE_ADDED,
                 MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.DATA,
             ),
             "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DATA} LIKE ?",
             arrayOf("$folder/%"),
@@ -97,11 +98,11 @@ class LocalLibrary(private val context: Context) {
                         explicit = false,
                         audioQuality = null,
                         addedAt = cursor.getLong(8) * 1000,
-                    )
+                    ) to cursor.getString(10).orEmpty().substringBeforeLast('/')
                 )
             }
         }
-        tracks
+        mergeSplitAlbums(tracks)
     }
 
     companion object {
@@ -133,6 +134,26 @@ fun folderRoots(paths: List<String>): List<LocalFolder> {
     }
     return counts.map { (folder, count) -> folder.copy(trackCount = count) }
         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+}
+
+/**
+ * MediaStore keys albums on title and artist, so a compilation without an album
+ * artist tag comes back as one album per artist. Takes each track with its folder
+ * and gives albums that share a title and a folder the same id again.
+ */
+fun mergeSplitAlbums(tracks: List<Pair<TidalTrack, String>>): List<TidalTrack> {
+    val mergedInto = HashMap<Long, Long>()
+    fun root(id: Long): Long {
+        var r = id
+        while (true) r = mergedInto[r] ?: return r
+    }
+    val firstInFolder = HashMap<Pair<String?, String>, Long>()
+    for ((track, folder) in tracks) {
+        val id = root(track.albumId ?: continue)
+        val other = root(firstInFolder.getOrPut(track.albumTitle to folder) { id })
+        if (id != other) mergedInto[id] = other
+    }
+    return tracks.map { (track, _) -> track.copy(albumId = track.albumId?.let(::root)) }
 }
 
 /** Derives the album list from scanned tracks. */

@@ -89,6 +89,57 @@ class LocalLibraryTest {
     }
 
     @Test
+    fun `mergeSplitAlbums rejoins a compilation split per artist`() {
+        val tracks = mergeSplitAlbums(
+            listOf(
+                track(-1, artistName = "A", artistId = -10, albumId = -20) to "/Music/Comp",
+                track(-2, artistName = "B", artistId = -11, albumId = -21) to "/Music/Comp",
+                track(-3, artistName = "C", artistId = -12, albumId = -22) to "/Music/Comp",
+            )
+        )
+        assertEquals(1, tracks.map { it.albumId }.distinct().size)
+        val album = albumsFrom(tracks).single()
+        assertEquals("Various artists", album.artistName)
+        assertEquals(3, album.numberOfTracks)
+    }
+
+    @Test
+    fun `mergeSplitAlbums keeps same-titled albums in other folders apart`() {
+        val tracks = mergeSplitAlbums(
+            listOf(
+                track(-1, albumTitle = "Greatest Hits", albumId = -20) to "/Music/A",
+                track(-2, albumTitle = "Greatest Hits", albumId = -21) to "/Music/B",
+                track(-3, albumTitle = "Other", albumId = -22) to "/Music/A",
+            )
+        )
+        assertEquals(listOf<Long?>(-20, -21, -22), tracks.map { it.albumId })
+    }
+
+    @Test
+    fun `mergeSplitAlbums keeps an album spread over disc folders whole`() {
+        val tracks = mergeSplitAlbums(
+            listOf(
+                track(-1, artistName = "A", albumId = -20) to "/Music/Comp/CD1",
+                track(-2, artistName = "B", albumId = -21) to "/Music/Comp/CD1",
+                track(-3, artistName = "B", albumId = -21) to "/Music/Comp/CD2",
+                track(-4, artistName = "C", albumId = -22) to "/Music/Comp/CD2",
+            )
+        )
+        assertEquals(1, tracks.map { it.albumId }.distinct().size)
+    }
+
+    @Test
+    fun `mergeSplitAlbums leaves tracks without an album alone`() {
+        val tracks = mergeSplitAlbums(
+            listOf(
+                track(-1, albumId = null, albumTitle = null) to "/Music",
+                track(-2, albumId = null, albumTitle = null) to "/Music",
+            )
+        )
+        assertTrue(tracks.all { it.albumId == null })
+    }
+
+    @Test
     fun `albumsFrom skips tracks without an album`() {
         assertTrue(albumsFrom(listOf(track(-1, albumId = null, albumTitle = null))).isEmpty())
     }
