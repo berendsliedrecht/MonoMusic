@@ -70,6 +70,7 @@ import com.monoapps.monomusic.ui.SongsScreen
 import com.monoapps.monomusic.tidal.TidalAlbum
 import com.monoapps.monomusic.tidal.TidalArtist
 import com.monoapps.monomusic.tidal.TidalPlaylist
+import com.monoapps.monomusic.ui.systemTypography
 import com.mudita.mmd.ThemeMMD
 import com.mudita.mmd.components.nav_bar.NavigationBarItemMMD
 import com.mudita.mmd.components.nav_bar.NavigationBarMMD
@@ -84,7 +85,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            ThemeMMD {
+            ThemeMMD(typography = systemTypography) {
                 // Exclude the IME inset: the window pans for the keyboard
                 // (adjustPan), and letting it shrink the layout squeezes
                 // LazyColumnMMD to zero height, which crashes MMD's
